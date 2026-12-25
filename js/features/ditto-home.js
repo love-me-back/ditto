@@ -1,8 +1,7 @@
 /* DITTO 主屏幕：拖曳排列、资料夹、Milk、通讯录 */
 (function(){
 const home=document.getElementById('ditto-home-screen'),grid=home&&home.querySelector('.ditto-grid');if(!grid)return;
-const APPS={chat:['Milk','comments'],cards:['自定义回复','comment-dots'],personas:['通讯录','users'],appearance:['外观设置','palette'],backup:['数据管理','database'],twitter:['Twitter','feather']};
-const FILTERS={none:['原图','none'],snow:['阴天雪地','saturate(.85) contrast(.88) hue-rotate(8deg) brightness(1.02)'],vhs:['旧录影带','contrast(.82) brightness(1.08) saturate(.9) drop-shadow(1px 0 #f004) drop-shadow(-1px 0 #00f4)'],film:['褪色拍立得','sepia(.3) contrast(.9) brightness(1.06)']};
+const APPS={chat:['Milk','comments'],cards:['自定义回复','comment-dots'],personas:['通讯录','users'],appearance:['外观设置','palette'],backup:['数据管理','database'],twitter:['Twitto','feather'],install:['桌面App','mobile-screen']};
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const btn=(cls,text,fn)=>{const b=el('button',cls,text);b.type='button';if(fn)b.onclick=fn;return b};
 const icon=id=>{const s=el('span','ditto-icon');s.append(el('i','fas fa-'+APPS[id][1]));return s};
@@ -13,6 +12,9 @@ const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(
 let pages=store('ditto-layout')||[Object.keys(APPS)];
 if(!Array.isArray(pages[0]))pages=[pages];
 if(!JSON.stringify(pages).includes('"twitter"'))pages[pages.length-1].push('twitter');
+if(!JSON.stringify(pages).includes('"install"')){
+  const p=pages.find(x=>x.includes('twitter'));if(p)p.splice(p.indexOf('twitter')+1,0,'install');else pages[pages.length-1].push('install');
+}
 let cur=0,layout=pages[0],drag=null,moved=false;
 const dots=el('div','ditto-dots');grid.after(dots);
 function go(n){
@@ -96,10 +98,15 @@ new MutationObserver(()=>{const open=home.style.display==='flex';if(wasOpen&&!op
 
 /* ── 分页外壳 ── */
 function leave(p){if(!p||p.classList.contains('out'))return;p.classList.add('out');setTimeout(()=>p.remove(),280)}
+function section(parent,title,ic){const h=el('p','dt-label');h.append(el('i','fas fa-'+ic),el('span','',title));const card=el('div','dt-card');parent.append(h,card);return card}
+function tile(ic,color,title,desc,fn){const b=btn('dt-tile','',fn),i=el('span','dt-ico'),m=el('span','ditto-mid');i.style.background=color;i.append(el('i','fas fa-'+ic));m.append(el('b','',title),el('small','',desc));b.append(i,m,el('i','fas fa-chevron-right dt-go'));return b}
+window.dittoUI={section,tile};
 function page(title){
   const old=[...home.querySelectorAll('.ditto-page')];setTimeout(()=>old.forEach(p=>p.remove()),420);
   const p=el('div','ditto-page'),head=el('div','ditto-page-head'),body=el('div','ditto-page-body');
-  head.append(btn('ditto-btn','‹ 返回',()=>leave(p)),el('strong','',title));p.append(head,body);home.append(p);body.head=head;return body;
+  const sq=(label,ic,fn)=>{const b=btn('dt-sq','',fn);b.setAttribute('aria-label',label);b.append(el('i','fas fa-'+ic));return b};
+  const t=el('strong');t.append(el('i','fas fa-'+({'Milk':'comments','通讯录':'users','切换角色':'users','新增联络人':'user-plus','梦角设置':'user-pen'}[title]||'folder-open')),el('span','',title));
+  head.append(sq('返回','arrow-left',()=>leave(p)),t,sq('关闭','xmark',()=>leave(p)));if(['Milk','通讯录','切换角色','新增联络人'].includes(title))head.replaceChildren(btn('ditto-btn','‹ 返回',()=>leave(p)),el('strong','',title));p.append(head,body);home.append(p);body.head=head;return body;
 }
 function folder(item){
   const body=page(item.name),name=el('input');name.value=item.name;name.setAttribute('aria-label','资料夹名称');
@@ -110,6 +117,7 @@ function folder(item){
 function open(id){
   if(id==='chat')return milk();
   if(id==='personas')return contacts();
+  if(id==='install')return window.dittoInstall(()=>open('backup'));
   if(id==='twitter')return window.dittoTwitter();
   home.style.display='none';
   document.getElementById({cards:'custom-replies-function',appearance:'appearance-settings',backup:'data-settings'}[id])?.click();
@@ -123,7 +131,7 @@ async function load(s){
 }
 function face(c,group){
   const a=el('span','ditto-face');
-  if(c.av&&!group){const i=el('img');i.src=c.av;i.alt='';i.style.filter=(FILTERS[c.pr.filter]||FILTERS.none)[1];a.append(i)}
+  if(c.av&&!group){const i=el('img');i.src=c.av;i.alt='';a.append(i)}
   else a.textContent=(group?c.s.name:c.show).slice(0,1);
   return a;
 }
@@ -175,9 +183,10 @@ async function contacts(switching){
         if(r.status==='expired')row.append(btn('ditto-btn','重新申请',async()=>{await send(r.name,r.hello,r.id);contacts()}));body.append(row)});
       body.append(el('h3','','联系人'))}
   }
-  (await Promise.all(sessionList.map(load))).forEach(c=>{
+  const all=await Promise.all(sessionList.map(load)),people=body;
+  all.forEach(c=>{
     const b=btn('ditto-row ditto-main',null,()=>switching?use(c.s.id):profile(c)),mid=el('span','ditto-mid');
-    mid.append(el('b','',c.show),el('small','',c.pr.identity||'尚未建立身份'));b.append(face(c),mid);if(switching&&c.current)b.append(el('em','','当前'));body.append(b)});
+    mid.append(el('b','',c.show));b.append(face(c),mid);if(switching&&c.current)b.append(el('em','','当前'));people.append(b)});
 }
 function use(id){
   if(id===SESSION_ID){home.querySelector('.ditto-page')?.remove();return}
@@ -187,24 +196,23 @@ const pill=document.getElementById('ditto-home-partner');
 if(pill){pill.setAttribute('role','button');pill.tabIndex=0;pill.setAttribute('aria-label','切换当前角色');pill.style.cursor='pointer';
   pill.onclick=()=>contacts(true);pill.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();contacts(true)}}}
 function profile(c){
-  const body=page('梦角设置'),pic=el('div','ditto-row');pic.append(face(c));body.append(pic);
-  const field=(label,value,type='text')=>{const l=el('label','',label),i=el(type==='area'?'textarea':'input');if(type!=='area')i.type=type;if(type!=='file')i.value=value;l.append(i);body.append(l);return i};
-  const name=field('名字',c.name),remark=field('备注名（列表优先显示）',c.pr.remark||''),identity=field('身份',c.pr.identity||''),note=field('资料备注',c.pr.note||'','area'),file=field('更换头像','', 'file');file.accept='image/*';
-  const l=el('label','','暗房滤镜（用于 Milk 与通讯录头像）'),sel=el('select');Object.entries(FILTERS).forEach(([k,[n]])=>sel.add(new Option(n,k)));sel.value=c.pr.filter||'none';l.append(sel);body.append(l);
-  const redraw=()=>{pic.replaceChildren(face({...c,pr:{filter:sel.value}}))};sel.onchange=redraw;
+  const body=page('梦角设置'),pic=el('div','dt-hero');pic.append(face(c));body.append(pic);let box=section(body,'基本资料','user');
+  const field=(label,value,type='text')=>{const l=el('label','',label),i=el(type==='area'?'textarea':'input');if(type!=='area')i.type=type;if(type!=='file')i.value=value;l.append(i);box.append(l);return i};
+  const name=field('名字',c.name),remark=field('备注名（列表优先显示）',c.pr.remark||'');box=section(body,'形象','image');const file=field('更换头像','', 'file');file.accept='image/*';
+  const redraw=()=>pic.replaceChildren(face({...c,pr:{}}));
   file.onchange=()=>{const f=file.files[0];if(!f)return;const img=new Image();img.onload=()=>{const cv=el('canvas'),n=Math.min(img.width,img.height),z=Math.min(n,400);cv.width=cv.height=z;cv.getContext('2d').drawImage(img,(img.width-n)/2,(img.height-n)/2,n,n,0,0,z,z);c.av=cv.toDataURL('image/jpeg',.85);URL.revokeObjectURL(img.src);redraw()};img.src=URL.createObjectURL(f)};
-  body.append(el('h3','','聊天设置 — 节奏（此角色专属）'));
+  box=section(body,'聊天设置 — 节奏（此角色专属）','hourglass-half');
   const min=field('最短回复延迟（秒）',(c.conf.replyDelayMin||3000)/1000,'number'),max=field('最长回复延迟（秒）',(c.conf.replyDelayMax||7000)/1000,'number');
   const typing=field('输入中泡泡文字（留空用默认）',c.conf.typingText||'');
-  body.append(btn('ditto-btn','Twitter 发文机率',()=>window.dittoTwitter(c.s.id)));
-  body.append(btn('ditto-btn','保存',async()=>{
+  const links=section(body,'快捷入口','bolt');links.append(tile('feather','#4a90d9','Twitto 发文机率','梦角的发推与回复设置',()=>window.dittoTwitter(c.s.id)),tile('comments','#2bb58a','进入聊天','打开和梦角的聊天室',()=>enter(c.s.id)));
+  body.append(btn('dt-primary','保存',async()=>{
     const lo=Math.max(1,+min.value||3),hi=Math.max(lo,+max.value||7),patch={partnerName:name.value.trim()||c.name,replyDelayMin:lo*1000,replyDelayMax:hi*1000,typingText:typing.value.trim()};
     await put(c.s.id,'chatSettings',Object.assign(c.current?settings:c.conf,patch));
-    await put(c.s.id,'dittoProfile',{remark:remark.value.trim(),identity:identity.value.trim(),note:note.value,filter:sel.value});
+    await put(c.s.id,'dittoProfile',{remark:remark.value.trim()});
     if(c.av)await put(c.s.id,'partnerAvatar',c.av);
     if(!c.group.length){c.s.name=patch.partnerName;await localforage.setItem(APP_PREFIX+'sessionList',sessionList)}
     if(c.current){DOMElements.partner.name.textContent=patch.partnerName;if(c.av)updateAvatar(DOMElements.partner.avatar,c.av)}
-    contacts()}),btn('ditto-btn','进入聊天',()=>enter(c.s.id)),btn('ditto-btn ditto-danger','删除角色',async()=>{
+    contacts()}));section(body,'危险操作','triangle-exclamation').append(tile('user-minus','#c8545c','删除角色','连同全部聊天记录，无法复原',async()=>{
     if(sessionList.length<2)return alert('至少要保留一个角色。');
     if(!confirm(`删除「${c.name}」和全部聊天记录？无法复原。`))return;
     sessionList.splice(sessionList.indexOf(c.s),1);await localforage.setItem(APP_PREFIX+'sessionList',sessionList);

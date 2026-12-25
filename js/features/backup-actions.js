@@ -43,6 +43,11 @@ if (exportAllBtn) {
                             <span>每日公告 / 心情数据</span>
                         </label>
                         <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px 12px;border:1px solid var(--border-color);border-radius:12px;background:var(--primary-bg);font-size:13px;color:var(--text-primary);">
+<input type="checkbox" id="_bk_twitter" checked style="accent-color:var(--accent-color);width:15px;height:15px;">
+<i class="fas fa-feather" style="color:var(--accent-color);width:16px;text-align:center;"></i>
+<span>Twitto（帐号、推文、图片、通知）</span>
+</label>
+<label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px 12px;border:1px solid var(--border-color);border-radius:12px;background:var(--primary-bg);font-size:13px;color:var(--text-primary);">
                             <input type="checkbox" id="_bk_stickers" style="accent-color:var(--accent-color);width:15px;height:15px;">
                             <i class="fas fa-sticky-note" style="color:var(--accent-color);width:16px;text-align:center;"></i>
                             <span>表情库 <span style="font-size:11px;color:var(--text-secondary);">(默认关，勾选后去重打包)</span></span>
@@ -72,7 +77,8 @@ if (exportAllBtn) {
                 const inclDg      = document.getElementById('_bk_dg').checked;
                 const inclStickers = document.getElementById('_bk_stickers') && document.getElementById('_bk_stickers').checked;
 
-                if (!inclMsgs && !inclSet && !inclCustom && !inclAnn && !inclThemes && !inclDg && !inclStickers) {
+                const inclTwitter = document.getElementById('_bk_twitter').checked;
+if (!inclTwitter && !inclMsgs && !inclSet && !inclCustom && !inclAnn && !inclThemes && !inclDg && !inclStickers) {
                     showNotification('请至少选择一项', 'error');
                     return;
                 }
@@ -87,7 +93,8 @@ if (exportAllBtn) {
                             inclAnn: inclAnn,
                             inclThemes: inclThemes,
                             inclDg: inclDg,
-                            inclStickers: inclStickers
+                            inclStickers: inclStickers,
+                            inclTwitter: inclTwitter
                         });
                         const jsonString = ChatBackup.serializeBackupV4(payload);
                         const dateStr = new Date().toISOString().slice(0, 10);

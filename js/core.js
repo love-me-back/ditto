@@ -1010,17 +1010,25 @@ function maybeDreamAutoDeleteMessage(msg) {
     return true;
 }
 
-function deleteStoredMessage(messageId) {
-    const msg = messages.find(m => String(m.id) === String(messageId));
-    if (!msg) return false;
-    msg.deleted = true;
-    msg.deletedBy = 'user';
-    msg.deletedAt = new Date().toISOString();
-    renderMessages(true);
-    throttledSaveData();
-    if (typeof showNotification === 'function') showNotification('消息已移入已删除记录，可从记录中恢复', 'success', 1800);
-    return true;
+// 用户删除＝彻底移除：不留占位、不能恢复；引用过它的气泡也一并去掉引用内容
+function purgeMessages(match) {
+let n = 0;
+for (let i = messages.length - 1; i >= 0; i--) {
+const gone = messages[i];
+if (!gone || !match(gone)) continue;
+messages.splice(i, 1); n++;
+messages.forEach(m => { if (m.replyTo && String(m.replyTo.id) === String(gone.id)) m.replyTo = null; });
 }
+if (n) { renderMessages(true); throttledSaveData(); }
+return n;
+}
+function deleteStoredMessage(messageId) {
+if (!purgeMessages(m => String(m.id) === String(messageId))) return false;
+if (typeof showNotification === 'function') showNotification('消息已删除', 'success', 1500);
+return true;
+}
+// 旧版本里“用户删除”留下的记录，载入后清掉
+setInterval(() => { if (typeof messages !== 'undefined' && messages.some(m => m && m.deleted && m.deletedBy !== 'dream')) purgeMessages(m => m.deleted && m.deletedBy !== 'dream'); }, 2000);
 window._deleteStoredMessage = deleteStoredMessage;
 window._rcDreamDeleteMessage = function (messageId) {
     let allowed = false;
@@ -1042,7 +1050,7 @@ window._rcDreamDeleteMessage = function (messageId) {
 };
 window._rcRestoreDeletedMessage = function (messageId) {
     const msg = messages.find(m => String(m.id) === String(messageId));
-    if (!msg || !msg.deleted || msg.deletedBy === 'dream') return false;
+    if (!msg || !msg.deleted || msg.deletedBy !== 'dream') return false;
     msg.deleted = false; msg.deletedBy = null; msg.deletedByName = null; msg.deletedAt = null;
     renderMessages(true); throttledSaveData(); return true;
 };
@@ -1077,11 +1085,11 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         const body = document.createElement('div');
         body.className = 'message deleted-message-placeholder';
         body.style.cssText = 'opacity:.62;font-size:12px;padding:7px 11px;border:1px dashed var(--border-color);border-radius:10px;';
-        body.textContent = msg.deletedBy === 'dream' ? ((settings.partnerName || msg.deletedByName || '对方') + '删除') : '你删除了这条消息';
+        body.textContent = (settings.partnerName || msg.deletedByName || '对方') + ' 删除了一条消息';
         const content = document.createElement('div'); content.className = 'message-content-wrapper';
         content.appendChild(body);
-        // 梦角删除只隐藏正文；不提供恢复入口，原文仍保留在消息数据与备份中。
-        if (msg.deletedBy !== 'dream') {
+        // 只有梦角删除的消息会走到这里，用户可以恢复
+if (msg.deletedBy === 'dream') {
             const restore = document.createElement('button');
             restore.type = 'button'; restore.className = 'meta-action-btn'; restore.textContent = '恢复消息';
             restore.addEventListener('click', function () { if (window._rcRestoreDeletedMessage) window._rcRestoreDeletedMessage(msg.id); });
@@ -1504,7 +1512,8 @@ function rcGetMessageFilters() {
 }
 function rcShouldDisplayMessage(msg) {
     if (!msg) return false;
-    const filters = rcGetMessageFilters();
+    if (msg.deleted && msg.deletedBy !== 'dream') return false;
+const filters = rcGetMessageFilters();
     const isDreamDeleted = !!(msg.deleted && msg.deletedBy === 'dream');
     if (msg.sender === 'user' && !msg.systemInterference && !isDreamDeleted && !filters.userSent) return false;
     if (msg.systemInterference && !filters.systemInterference) return false;

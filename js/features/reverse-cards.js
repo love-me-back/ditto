@@ -38,7 +38,7 @@
 
     function enabled() { return cfg.mode === 'reverse'; }
     function ctrlOn() { return enabled(); }
-    // Twitter 梦角机率页沿用控制面板规则：反向模式锁定，当前聊天室作弊钥匙生效时可改
+    // Twitto 梦角机率页沿用控制面板规则：反向模式锁定，当前聊天室作弊钥匙生效时可改
     window._rcTwLocked = function (id) { return enabled() && !(typeof SESSION_ID !== 'undefined' && id === SESSION_ID && cheatOn()); };
     function approvalOn() { return enabled(); }
 

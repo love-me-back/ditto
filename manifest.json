@@ -1,0 +1,30 @@
+{
+ "id": "./",
+ "name": "  ฺﾟ𝘿𝙞𝙩𝙩𝙤₊‧",
+ "short_name": "  ฺﾟ𝘿𝙞𝙩𝙩𝙤₊‧",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#1a1413",
+ "theme_color": "#1a1413",
+ "icons": [
+  {
+   "src": "icons/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icons/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icons/maskable-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}

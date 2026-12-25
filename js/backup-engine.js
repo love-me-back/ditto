@@ -179,6 +179,7 @@
         flags = flags || {};
         var p = [];
         if (!flags.inclStickers) p.push('stickerLibrary', 'myStickerLibrary');
+        if (flags.inclTwitter === false) p.push('dittoTwitter');
         if (!flags.inclThemes) p.push('backgroundGallery', 'chatBackground', 'partnerAvatar', 'myAvatar', 'playerCover');
         if (!flags.inclMsgs) p.push('chatMessages');
         if (!flags.inclSet) p.push('chatSettings', 'partnerPersonas', 'showPartnerNameInChat');
@@ -494,6 +495,12 @@
         var curSid = typeof SESSION_ID !== 'undefined' ? SESSION_ID : null;
         var appPfx = data.appPrefix || (typeof APP_PREFIX !== 'undefined' ? APP_PREFIX : 'CHAT_APP_V3_');
         var needRemap = backupSid && curSid && backupSid !== curSid;
+        // Twitto 资料里记着角色编号：随会话一起换号；写入后暂停 Twitto，避免旧内存盖掉导入内容
+        lfKeys.forEach(function (k) {
+            if (k.indexOf('dittoTwitter') === -1) return;
+            window._dittoTwFrozen = true;
+            if (needRemap) { var v = lfRaw[k]; var t = typeof v === 'string' ? v : JSON.stringify(v); t = t.split(backupSid).join(curSid); lfRaw[k] = typeof v === 'string' ? t : JSON.parse(t); }
+        });
 
         for (var i = 0; i < lfKeys.length; i++) {
             var lk = lfKeys[i];

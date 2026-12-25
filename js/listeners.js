@@ -75,7 +75,7 @@ function initChatActionListeners() {
                 if (!message) return;
 
 if (target.classList.contains('delete-btn')) {
-    if (confirm('确定要隐藏这条消息吗？原文会保留在已删除记录中。')) {
+    if (confirm('确定删除这条消息吗？删除后无法恢复。')) {
         const savedScrollTop = DOMElements.chatContainer.scrollTop;
         if (typeof window._deleteStoredMessage === 'function') window._deleteStoredMessage(messageId);
         requestAnimationFrame(() => { DOMElements.chatContainer.scrollTop = savedScrollTop; });
