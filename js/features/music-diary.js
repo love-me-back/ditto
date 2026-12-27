@@ -10,7 +10,7 @@
         { id: 'preferences', label: '音乐偏好与留言', desc: '喜爱歌曲统计、随机留言与分享' },
         { id: 'quiz', label: '既有测验纪录（封存）', desc: '保留旧资料；小测验功能已暂时移出本页' }
     ];
-    const DEFAULT = { version: 1, events: [], moodEvents: [], comments: [], preferences: [], quiz: [], achievements: [], recentLines: [] };
+    const DEFAULT = { version: 1, events: [], moodEvents: [], comments: [], preferences: [], quiz: [], achievements: [], recentLines: [], mutters: [] };
     let data = load();
     let activeSegment = null;
     let currentWeekOffset = 0;
@@ -35,6 +35,7 @@
         if (!activeSegment) return;
         const base = activeSegment;
         const end = Date.now();
+        if (end - base.start < 10000) { activeSegment = null; return; }
         let cursor = base.start;
         while (cursor < end) {
             const nextDay = new Date(cursor); nextDay.setHours(24, 0, 0, 0);
@@ -49,7 +50,29 @@
             if (!activeSegment) { const song = getSong(); activeSegment = { id: 'seg_'+Date.now()+'_'+Math.random().toString(36).slice(2,7), start: Date.now(), end: null, song: song.title, artist: song.artist, week: weekKey(new Date()), reason: 'playing' }; }
         } else closeSegment(playing ? 'companion-left' : 'paused');
     }
-    function songChanged() { closeSegment('song-changed'); }
+    function songChanged() { closeSegment('song-changed'); listen = null; }
+    // 陪听时，梦角边听边在播放器里发 1–3 条字卡
+    let listen = null, thoughtTimer = null;
+    setInterval(() => {
+        if (!activeSegment) return;
+        if (!listen || listen.song !== activeSegment.song) {
+            const n = 1 + Math.floor(Math.random() * 3);
+            listen = { song: activeSegment.song, sec: 0, plan: Array.from({ length: n }, () => 12 + Math.floor(Math.random() * 150)).sort((a, b) => a - b) };
+        }
+        listen.sec++;
+        if (!listen.plan.length || listen.sec < listen.plan[0]) return;
+        listen.plan.shift();
+        const pool = replyPool(); if (!pool.length) return;
+        const text = pool[Math.floor(Math.random() * pool.length)];
+        data.mutters = (data.mutters || []).concat({ id: 'mu_' + Date.now(), at: Date.now(), song: activeSegment.song, text }).slice(-600);
+        save();
+        const box = document.getElementById('music-live-thought');
+        if (!box) return;
+        document.getElementById('music-live-thought-name').textContent = (typeof settings !== 'undefined' && settings.partnerName) || '梦角';
+        document.getElementById('music-live-thought-text').textContent = text;
+        box.style.display = '';
+        clearTimeout(thoughtTimer); thoughtTimer = setTimeout(() => { box.style.display = 'none'; }, 9000);
+    }, 1000);
     function setCompanion(active, source) {
         window.__musicDiaryCompanionActive = !!active;
         if (!active) closeSegment('companion-left');
@@ -131,7 +154,10 @@
         const archiveWeeks=Array.from(new Set(allSegments().map(e=>weekKey(new Date(e.start))).concat([weekKey(new Date())]))).sort().reverse();
         const archiveOptions=archiveWeeks.map(k=>{const d=new Date(k+'T00:00:00');const end=new Date(d);end.setDate(end.getDate()+6);return `<option value="${k}" ${k===w.key?'selected':''}>${d.getFullYear()}年${d.getMonth()+1}月 · ${d.getDate()}–${end.getDate()}日</option>`;}).join('');
         const dailyBars=days.map(d=>{const value=s.days[dateKey(d)]||0;return `<div style="flex:1;min-width:0;text-align:center"><div style="height:58px;display:flex;align-items:end;background:var(--primary-bg);border-radius:6px;overflow:hidden"><i style="display:block;width:100%;height:${Math.max(2,value/max*100)}%;background:var(--accent-color);opacity:.8"></i></div><small style="display:block;color:var(--text-secondary);font-size:10px;margin-top:4px">${d.getDate()}</small></div>`;}).join('');
-        const timeline=days.map(d=>{const k=dateKey(d), list=s.segs.filter(e=>dateKey(e.start)===k);return `<details class="md-day"><summary>${d.toLocaleDateString('zh-HK',{month:'numeric',day:'numeric',weekday:'short'})}<span>${fmtDuration(s.days[k]||0)}</span><i class="fas fa-chevron-down"></i></summary>${list.length?list.map(e=>`<div class="md-event"><b>${esc(e.song)}</b><small>${esc(e.artist)} · ${new Date(e.start).toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit'})}–${new Date(e.end||Date.now()).toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit'})} · ${fmtDuration((e.end||Date.now())-e.start)}</small>${data.preferences.some(p=>p.song===e.song)?'<small style="display:block;margin-top:5px;color:var(--accent-color)">♥ 梦角偏爱</small>':''}</div>`).join(''):'<div class="md-empty">这天没有记录到梦角陪听时段。</div>'}</details>`;}).join('');
+        const hm=t=>new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+        const timeline=days.map(d=>{const k=dateKey(d), list=s.segs.filter(e=>dateKey(e.start)===k&&(e.end||Date.now())-e.start>=10000).sort((x,y)=>x.start-y.start).filter((e,i,all)=>!i||all[i-1].song!==e.song||e.start-all[i-1].end>600000);
+            const rows=list.map((e,i)=>{const until=list[i+1]?list[i+1].start:Infinity;return `<div style="padding:3px 0;font-size:12px;line-height:1.5"><span style="opacity:.55;margin-right:8px">${hm(e.start)}</span>${esc(e.song)}${(data.mutters||[]).filter(m=>m.song===e.song&&m.at>=e.start&&m.at<until&&dateKey(m.at)===k).map(m=>`<div style="padding-left:44px;opacity:.75">${esc(m.text)}</div>`).join('')}</div>`;}).join('');
+            return `<details class="md-day"><summary>${d.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric',weekday:'short'})}<span>${list.length} 首</span><i class="fas fa-chevron-down"></i></summary>${rows||'<div class="md-empty">没有记录</div>'}</details>`;}).join('');
         const top=s.top.length?s.top.map(([name,ms],i)=>`<div class="md-rank"><span>${i+1}. ${esc(name)}</span><b>${fmtDuration(ms)}</b></div>`).join(''):'<div class="md-empty">本周还没有陪听歌曲。</div>';
         const monthStart=new Date(w.start.getFullYear(),w.start.getMonth(),1), monthEnd=new Date(w.start.getFullYear(),w.start.getMonth()+1,1);
         const segments=allSegments();
@@ -193,7 +219,7 @@
     }
     function exportSelected(ids) {
         const payload={type:BACKUP_TYPE,version:1,createdAt:new Date().toISOString(),categories:ids,data:{}};
-        ids.forEach(id=>{if(id==='weeks'||id==='timeline')payload.data.events=data.events; if(id==='weeks')payload.data.weekIndex=true; if(id==='moods')payload.data.moodEvents=data.moodEvents; if(id==='preferences') {payload.data.comments=data.comments;payload.data.preferences=data.preferences;payload.data.recentLines=data.recentLines;} if(id==='quiz'){payload.data.quiz=data.quiz;payload.data.achievements=data.achievements;}});
+        ids.forEach(id=>{if(id==='weeks'||id==='timeline')payload.data.events=data.events; if(id==='timeline')payload.data.mutters=data.mutters; if(id==='weeks')payload.data.weekIndex=true; if(id==='moods')payload.data.moodEvents=data.moodEvents; if(id==='preferences') {payload.data.comments=data.comments;payload.data.preferences=data.preferences;payload.data.recentLines=data.recentLines;} if(id==='quiz'){payload.data.quiz=data.quiz;payload.data.achievements=data.achievements;}});
         const json=JSON.stringify(payload,null,2), fileName='听哥碎念备份-'+dateKey(new Date())+'.json';
         if (typeof exportDataToMobileOrPC === 'function') exportDataToMobileOrPC(json, fileName);
         else { const blob=new Blob([json],{type:'application/json'}), url=URL.createObjectURL(blob), a=document.createElement('a'); a.href=url;a.download=fileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
@@ -205,7 +231,7 @@
     }
     function mergeUnique(existing,incoming){const seen=new Set(existing.map(x=>x.id||`${x.at||x.start}-${x.song||''}`));const added=[];(incoming||[]).forEach(x=>{const key=x.id||`${x.at||x.start}-${x.song||''}`;if(!seen.has(key)){seen.add(key);added.push(x);}});return existing.concat(added);}
     function applyImport(payload,ids){
-        ids.forEach(id=>{const src=payload.data;if(id==='weeks'||id==='timeline')data.events=mergeUnique(data.events,src.events||[]);if(id==='moods')data.moodEvents=mergeUnique(data.moodEvents,src.moodEvents||[]);if(id==='preferences'){data.comments=mergeUnique(data.comments,src.comments||[]);data.preferences=mergeUnique(data.preferences,src.preferences||[]);data.recentLines=(data.recentLines||[]).concat(src.recentLines||[]).slice(-12);}if(id==='quiz'){data.quiz=mergeUnique(data.quiz,src.quiz||[]);data.achievements=Array.from(new Set(data.achievements.concat(src.achievements||[])));}});
+        ids.forEach(id=>{const src=payload.data;if(id==='weeks'||id==='timeline')data.events=mergeUnique(data.events,src.events||[]);if(id==='timeline')data.mutters=mergeUnique(data.mutters||[],src.mutters||[]);if(id==='moods')data.moodEvents=mergeUnique(data.moodEvents,src.moodEvents||[]);if(id==='preferences'){data.comments=mergeUnique(data.comments,src.comments||[]);data.preferences=mergeUnique(data.preferences,src.preferences||[]);data.recentLines=(data.recentLines||[]).concat(src.recentLines||[]).slice(-12);}if(id==='quiz'){data.quiz=mergeUnique(data.quiz,src.quiz||[]);data.achievements=Array.from(new Set(data.achievements.concat(src.achievements||[])));}});
         save();render();const r=document.getElementById('md-import-preview');if(r)r.insertAdjacentHTML('beforeend','<p style="font-size:12px;color:var(--accent-color)">已汇入所选资料；未勾选类别保持不变。</p>');
     }
     function initEntry(){

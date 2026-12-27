@@ -8,9 +8,7 @@ const rnd=(a,b)=>a+Math.random()*(b-a),int=(a,b)=>Math.floor(rnd(a,b+1)),pick=a=
 const lines=s=>String(s||'').split('\n').map(x=>x.trim()).filter(Boolean);
 const wan=n=>n>=1e4?(n/1e4).toFixed(2).replace(/\.?0+$/,'')+'万':Math.round(n).toLocaleString('en-US');
 const color=h=>{let n=0;for(const c of h)n=(n*31+c.codePointAt(0))%360;return `hsl(${n} 24% 56%)`};
-const LIB={pre:'今天也在\n橘子\n早八\n路过的\n想睡的\n雪天\n放学后的\n软糖',suf:'蹲更新\n汽水\n困困\n观众\n小熊\n邮差\n值日生\n汽笛',
- handle:'snow\nnemui\norange\nmint\nfilm\nhikari\nmochi\nrain',open:'啊啊啊\n救命\n等一下\n呜呜\n好耶\n\n\n',
- body:'这也太甜了吧\n祝你们天天开心\n好喜欢这张的感觉\n请继续更新\n今天被治愈到了\n我先磕为敬\n要一直好好的\n是谁让你这么开心',tail:'！\n～\n。\n（撒花）\n……\n\n'};
+const LIB=window.DITTO_FANLIB;
 let data=null,view=null,busy=false,cur='me';
 const save=()=>window._dittoTwFrozen?Promise.resolve():localforage.setItem(KEY(),data);
 /* ── 单独备份 Twitto ── */
@@ -67,6 +65,8 @@ async function removeAccount(id){
 async function load(){
   if(window._dittoTwFrozen){data=data||await localforage.getItem(KEY());if(data)return}
   data=data||await localforage.getItem(KEY())||{acc:{},tweets:[],fans:[],lib:{...LIB}};
+  /* 默认库扩充：把新句子并进已保存的库一次，保留自己写过的 */
+  if((data.libV||0)<2){for(const k in LIB){const old=String(data.lib[k]||'').split('\n'),have=new Set(old.map(x=>x.trim()));data.lib[k]=old.concat(LIB[k].split('\n').filter(x=>!x||!have.has(x))).join('\n')}data.libV=2;await localforage.setItem(KEY(),data)}
   data.req=data.req||{};data.incoming=data.incoming||[];data.followAt=data.followAt||{};
   const before=Object.keys(data.acc).length+','+data.tweets.length;
   await account('me');for(const s of sessionList)if(!(data.removed||[]).includes(s.id))await account(s.id);
@@ -81,7 +81,22 @@ function newFan(){
 const fan=()=>data.fans.length<30||Math.random()<.2?newFan():pick(data.fans);
 const fanText=()=>['open','body','tail'].map(k=>{const a=String(data.lib[k]).split('\n');return pick(a).trim()}).join('')||'喜欢！';
 /* ── 梦角字卡 ── */
-async function cardOf(id){
+/* 发推：分组（或沿用的自定义回复）之外，再加 Twitto 自己的前中后三段组合；两边都有时各半 */
+async function cardOf(id,kind){
+  const base=await baseCard(id,kind),p=(data.acc[id]||{}).parts||{};
+  if(kind!=='post'||!lines(p.body).length||(base!=null&&Math.random()<.5))return base;
+  return ['open','body','tail'].map(k=>k==='body'?pick(lines(p[k])):(pick(String(p[k]||'').split('\n'))||'').trim()).join('');
+}
+function partsPage(id){
+  const a=data.acc[id],p=a.parts||{},back=()=>show(()=>edit(id));
+  body.append(btn('tw-link','‹ 返回',back),el('small','tw-sign','一行一个，发推时三段随机组合。只用于 Twitto，不影响聊天室；中段留空则不启用。'));
+  card('发推字卡（三段组合）','feather');
+  const boxes=[['open','前段'],['body','中段'],['tail','后段']].map(([k,n])=>{const x=field(n,p[k]||'','area');x.rows=5;return[k,x]});
+  body.append(primary('保存',async()=>{a.parts=Object.fromEntries(boxes.map(([k,x])=>[k,x.value]));await save();toast('已保存');back()}));
+}
+async function baseCard(id,kind){
+  const own=((data.acc[id]||{}).groups||{})[kind||'reply']||[];
+  if(own.length){const cards=own.filter(g=>!g.off).flatMap(g=>g.cards||[]);return cards.length?pick(cards):null}
   const a=data.acc[id];let pool=(id===SESSION_ID?customReplies:await sget(id,'customReplies'))||[];
   const groups=(id===SESSION_ID?window.customReplyGroups:await sget(id,'customReplyGroups'))||[];
   const g=groups.find(x=>x.name===a.group);let off=[];try{off=JSON.parse(localStorage.getItem('disabledReplyItems')||'[]')}catch(e){}
@@ -94,8 +109,9 @@ const RATES={post:['自动发推',50],comment:['评论推文',90],reply:['回复
 const rate=(id,k)=>{const r=(data.acc[id]||{}).rates||{};return r[k]??RATES[k][1]};
 const hit=(id,k)=>Math.random()*100<rate(id,k);
 const stickersOf=async id=>(id===SESSION_ID?stickerLibrary:await sget(id,'stickerLibrary'))||[];
-async function extras(id){
-  const o={text:await cardOf(id)},st=await stickersOf(id),em=(typeof customEmojis!=='undefined'&&customEmojis.length?customEmojis:['❄️','🎞️','🤍','🌙']);
+async function extras(id,kind){
+  const o={text:await cardOf(id,kind)},st=await stickersOf(id),em=(typeof customEmojis!=='undefined'&&customEmojis.length?customEmojis:['❄️','🎞️','🤍','🌙']);
+  if(o.text==null)return{text:null};
   if(hit(id,'emoji'))o.text+=' '+pick(em);
   if(st.length&&hit(id,'sticker'))o.sticker=pick(st);
   return o;
@@ -130,6 +146,7 @@ async function post(by,text,author,more){
   /* 路人留言（含接话）不超过本条上限：从没有下文的最新路人留言删起 */
   const passers=()=>t.c.filter(c=>c.who.startsWith('fan:'));
   while(passers().length>n){const leaf=passers().filter(c=>!c.id.endsWith('g')&&!t.c.some(x=>x.p===c.id)).sort((x,y)=>y.at-x.at)[0]||passers().pop();t.c.splice(t.c.indexOf(leaf),1)}
+  prune(t);
   queueShare(t);
   data.tweets.unshift(t);data.tweets.length=Math.min(data.tweets.length,150);await save();return t;
 }
@@ -150,8 +167,8 @@ async function tick(){
     for(const a of Object.values(data.acc)){
       if(!a.setup){a.setup=true;if(!a.followers)a.ramp=newRamp();changed=true}
       if(a.ramp){grow(a);changed=true;continue}if(!a.nextAt){a.nextAt=now+interval(a);changed=true}
-      let n=0;while(a.nextAt<=now&&n++<60){step(a,a.nextAt);a.nextAt+=interval(a);changed=true}
-      if(n&&a.id!=='me'&&!a.couple&&hit(a.id,'post')){const x=await extras(a.id);await post(a.id,x.text,a.id,{sticker:x.sticker})}
+      let n=0;const times=[];while(a.nextAt<=now&&n++<60){times.push(a.nextAt);step(a,a.nextAt);a.nextAt+=interval(a);changed=true}
+      if(a.id!=='me'&&!a.couple)for(const at of times.slice(-10)){if(!hit(a.id,'post'))continue;const x=await extras(a.id,'post');if(x.text!=null)await post(a.id,x.text,a.id,{sticker:x.sticker,at})}
     }
     if(changed)await save();
     await social();
@@ -168,7 +185,7 @@ const who=id=>data.acc[id]||data.fans.find(f=>f.id===id)||{name:'路人',handle:
 const ago=t=>{const m=Math.max(1,Math.round((Date.now()-t)/6e4));return m<60?m+'m':m<1440?Math.round(m/60)+'h':Math.round(m/1440)+'d'};
 const grown=(n,at)=>Math.round(n*(1-Math.exp(-(Date.now()-at)/(2*HOUR))));
 let root,body,replyTo=null;
-function show(fn){host=null;view=fn;cur='';root.classList.remove('on-profile');body.replaceChildren();fn();body.scrollTop=0}
+function show(fn){host=null;view=fn;cur='';root.classList.remove('on-profile','on-home');body.replaceChildren();fn();body.scrollTop=0}
 /* ── 关注与审批 ── */
 const follows=(a,b)=>data.acc[a].following.includes(b);
 function setFollow(a,b,on){
@@ -247,7 +264,7 @@ function inbox(){
       await save();show(()=>profile('me'))};
     row.append(avatar(data.acc[id],30),name(data.acc[id]),btn('ditto-btn','批准',()=>done(true)),btn('ditto-btn','拒绝',()=>done(false)));body.append(row)});
 }
-function name(x){const d=el('span');d.append(el('b','',x.name),el('small','',' @'+x.handle));return d}
+function name(x){const d=el('span'),known=x.id&&data.acc[x.id];d.append(el('b','',x.name),known?btn('tw-handle',' @'+x.handle,e=>{e.stopPropagation();show(()=>profile(x.id))}):el('small','',' @'+x.handle));return d}
 function sheet(title){
   const o=el('div','tw-pop'),box=el('div','tw-pop-box');o.onclick=e=>{if(e.target===o)o.remove()};
   box.append(el('b','',title));o.append(box);root.append(o);return{box,close:()=>o.remove()};
@@ -263,10 +280,10 @@ function manage(t){
   first();
 }
 function refresh(){const fn=view,y=body.scrollTop;show(fn);body.scrollTop=y}
-function taps(node,t,single){
+function taps(node,t,single,menu){
   let timer=0;node.addEventListener('click',e=>{
     if(e.target.closest('button,input,textarea'))return;
-    if(timer){clearTimeout(timer);timer=0;manage(t);return}
+    if(timer){clearTimeout(timer);timer=0;(menu||(()=>manage(t)))();return}
     timer=setTimeout(()=>{timer=0;if(single&&node.isConnected)single()},320);
   });
 }
@@ -309,6 +326,54 @@ function shuffle(){
   }
   return changed;
 }
+/* 没抽到字卡的梦角回复不显示；它底下的回复接到上一层 */
+function dropComment(t,c){t.c.forEach(x=>{if(x.p===c.id)x.p=c.p});const i=t.c.indexOf(c);if(i>=0)t.c.splice(i,1)}
+function prune(t){t.c.filter(c=>c.text==null).forEach(c=>dropComment(t,c))}
+function manageComment(t,c){
+  const {box,close}=sheet('这条回复'),dream=c.who!=='me'&&!!data.acc[c.who];
+  const first=()=>{box.replaceChildren(el('b','','这条回复'));
+    if(dream)box.append(btn('tw-item','编辑',()=>{const area=el('textarea');area.value=c.text;area.rows=3;area.setAttribute('aria-label','编辑回复');
+      box.replaceChildren(el('b','','编辑回复'),area,primary('保存',async()=>{if(!area.value.trim())return;c.text=area.value.trim();await save();close();refresh()}),btn('tw-item','取消',close))}));
+    box.append(btn('tw-item tw-danger','删除',()=>box.replaceChildren(el('b','','确定删除这条回复？无法复原'),btn('tw-item tw-danger','确认删除',async()=>{dropComment(t,c);await save();close();refresh()}),btn('tw-item','取消',first))),btn('tw-item','取消',close))};
+  first();
+}
+/* ── 发推／回复字卡分组 ── */
+function groupsPage(id,kind){
+  const a=data.acc[id];a.groups=a.groups||{};const list=a.groups[kind]=a.groups[kind]||[];
+  const again=()=>show(()=>groupsPage(id,kind)),keep=async()=>{await save();again()};
+  body.append(btn('tw-link','‹ 返回',()=>show(()=>edit(id))),el('b','tw-name',(kind==='post'?'发推':'回复')+'字卡分组'),
+    el('small','tw-sign',list.length?'只使用生效中的分组；全部屏蔽时这一项不会发出内容。':'还没有分组，目前沿用自定义回复字卡。这里的改动不会影响聊天室。'));
+  list.forEach((g,i)=>{const row=el('div','tw-group'+(g.off?' off':'')),dot=el('i','tw-dot'),act=(label,icon,fn,cls)=>{const b=btn('tw-gbtn '+(cls||''),'',fn);b.setAttribute('aria-label',label);b.title=label;b.append(ico(icon));return b};
+    dot.style.background=g.color;
+    row.append(dot,el('b','',g.name),el('small','',g.cards.length+' 条'),
+      act(g.off?'启用':'屏蔽',g.off?'eye-slash':'eye',()=>{g.off=!g.off;keep()}),act('编辑','pen',()=>show(()=>groupEdit(id,kind,g))),
+      act('删除','trash-can',()=>{if(confirm('删除分组「'+g.name+'」？')){list.splice(i,1);keep()}},'tw-danger'));body.append(row)});
+  body.append(btn('tw-newgroup','＋ 新建分组',()=>show(()=>groupEdit(id,kind,null))));
+}
+async function groupEdit(id,kind,g){
+  const a=data.acc[id],list=a.groups[kind],back=()=>show(()=>groupsPage(id,kind));
+  body.append(btn('tw-link','‹ 取消',back));card(g?'编辑分组':'新建分组','folder');
+  const nm=field('分组名称',g?g.name:''),color=field('颜色','','color');color.value=g?g.color:'#ab988c';
+  const area=field('字卡（一行一条）',g?g.cards.join('\n'):'','area');area.rows=8;
+  const mine=(id===SESSION_ID?customReplies:await sget(id,'customReplies'))||[];
+  const theirs=(id===SESSION_ID?window.customReplyGroups:await sget(id,'customReplyGroups'))||[];
+  const add=items=>{area.value=[...new Set([...lines(area.value),...items.filter(Boolean)])].join('\n')};
+  card('从自定义回复复制','copy');
+  body.append(btn('ditto-btn','全部字卡（'+mine.length+'）',()=>add(mine)));theirs.forEach(x=>body.append(btn('ditto-btn',x.name,()=>add(x.items||[]))));
+  body.append(primary('保存',async()=>{if(!nm.value.trim())return toast('请填写分组名称');const v={name:nm.value.trim(),color:color.value,cards:lines(area.value),off:g?g.off:false};
+    if(g)Object.assign(g,v);else list.push(v);await save();back()}));
+}
+/* ── 首页时间线与底部导航 ── */
+function nav(active){
+  const n=el('div','tw-nav');[['home','house','首页',()=>show(timeline)],['me','user','主页',()=>show(()=>profile('me'))],['bell','bell','通知',()=>show(notify_)]].forEach(([k,i,label,fn])=>{const b=btn(k===active?'on':'','',fn);b.append(ico(i),el('small','',label));n.append(b)});return n;
+}
+function timeline(){
+  root.classList.add('on-home');const me=data.acc.me;
+  const feed_=data.tweets.filter(t=>{const a=data.acc[t.by];return a&&(t.by==='me'||a.couple||me.following.includes(t.by))&&!locked(a)}).sort((x,y)=>y.at-x.at);
+  body.append(el('b','tw-name','首页'));feed_.forEach(t=>body.append(row(t)));
+  if(!feed_.length)body.append(el('p','tw-empty','还没有推文。先去关注梦角，或发第一条吧。'));
+  body.append(nav('home'),Object.assign(round('发推','feather',()=>show(()=>compose('me'))),{className:'tw-round tw-fab'}));
+}
 function stats(o,onReply,count){
   const d=el('div','tw-st'),c=count!=null?count:o.c?o.c.filter(x=>x.at<=Date.now()).length:o.n||0;
   const act=(label,icon,value,fn)=>{const x=el(fn?'button':'span','tw-act'),em=el('em'),i=el('i');if(fn)x.type='button';x.title=label;
@@ -319,7 +384,7 @@ function stats(o,onReply,count){
   act('喜欢','heart',()=>grown(o.l,o.at)+(o.liked?1:0),async()=>{o.liked=!o.liked;await save()});
   act('查看','chart-simple',()=>grown(o.v,o.at));
   const sh=btn('tw-act','',e=>{e.stopPropagation();share(o)});sh.append(ico('arrow-up-from-bracket'));sh.setAttribute('aria-label','分享');d.append(sh);return d}
-function row(t){const a=who(t.by),b=el('div','tw-post'),m=el('div'),go=()=>show(()=>tweet(t.open||t.id));b.tabIndex=0;b.setAttribute('role','button');const real=t.ref?null:data.tweets.find(x=>x.id===t.id);if(real)taps(b,real,go);else b.onclick=go;b.onkeydown=e=>{if(e.key==='Enter'&&e.target===b)go()};m.append(name(a),el('small','',' · '+ago(t.at)));
+function row(t){const a=who(t.by),b=el('div','tw-post'),m=el('div'),go=()=>show(()=>tweet(t.open||t.id));b.tabIndex=0;b.setAttribute('role','button');const real=t.ref?null:data.tweets.find(x=>x.id===t.id);if(real)taps(b,real,go);else if(t.ref){const src=data.tweets.find(x=>x.id===t.open);taps(b,null,go,()=>manageComment(src,t.ref))}else b.onclick=go;b.onkeydown=e=>{if(e.key==='Enter'&&e.target===b)go()};m.append(name(a),el('small','',' · '+ago(t.at)));
   if(t.author!==t.by)m.append(el('small','tw-sign','— '+who(t.author).name));m.append(el('p','',t.text),...extraNodes(t),stats(t.ref||t,()=>{go();body.querySelector('.tw-reply input')?.focus()},t.ref?t.n:null));b.append(avatar(a,40),m);return b}
 function notices(){
   const list=(data.notes||[]).filter(n=>data.acc[n.who]).map(n=>({...n}));
@@ -354,12 +419,12 @@ function profile(id){
   if(!own){
     const pair=data.acc['couple:'+id];
     item(pair?'前往情侣号':data.invite&&data.invite[id]?'情侣号邀请已发送':'邀请开情侣号',async()=>{if(pair)return show(()=>profile(pair.id));data.invite={...data.invite,[id]:Date.now()+rnd(6e3,12e4)};await save();show(()=>profile(id))},'heart','两人一起经营的帐号');
-    item('让梦角发一条',async()=>{const x=await extras(id);await post(id,x.text,id,{sticker:x.sticker});show(()=>profile(id))},'feather','从梦角的字卡里抽一条');
+    item('让梦角发一条',async()=>{const x=await extras(id,'post');if(x.text==null)return toast('没有生效中的发推字卡');await post(id,x.text,id,{sticker:x.sticker});show(()=>profile(id))},'feather','从梦角的字卡里抽一条');
     item('发文机率与关注动态',()=>show(()=>rates(id)),'sliders','评论、回复、附图与取关');
     item('编辑梦角的资料',()=>show(()=>edit(id)),'user-pen','头像、名称与字卡分组');
     if(follows(id,'me'))item('移除这位关注者',async()=>{setFollow(id,'me',false);data.followAt[id]=Date.now()+rnd(1,6)*HOUR;await save();show(()=>profile(id))},'user-minus','梦角之后可能再来关注');
   }
-  if(a.couple)item('让梦角发一条',async()=>{const x=await extras(a.dream);await post(id,x.text,a.dream,{sticker:x.sticker});show(()=>profile(id))},'feather','从梦角的字卡里抽一条');
+  if(a.couple)item('让梦角发一条',async()=>{const x=await extras(a.dream,'post');if(x.text==null)return toast('没有生效中的发推字卡');await post(id,x.text,a.dream,{sticker:x.sticker});show(()=>profile(id))},'feather','从梦角的字卡里抽一条');
   const bell=round('通知','bell',()=>show(notify_)),count=unread();if(count)bell.append(el('span','tw-badge',count>99?'99+':count));
   const right=el('span','tw-right');
   bn.append(round('返回主屏','arrow-left',()=>root.remove()),right);right.append(bell,round('更多','ellipsis',()=>menu.hidden=!menu.hidden));
@@ -384,6 +449,7 @@ function profile(id){
   body.append(bn,menu,head,title,el('small','','@'+a.handle),el('p','',a.bio));
   if(tags)body.append(el('small','tw-sign',tags));
   body.append(nums,list);if(id==='me')inbox();body.append(tabs(id),bar,out);draw();
+  body.append(nav(id==='me'?'me':''));
   if(own)body.append(Object.assign(round('发推','feather',()=>show(()=>compose(id))),{className:'tw-round tw-fab'}));
 }
 function compose(id){
@@ -430,13 +496,14 @@ function tweet(id){
     if(kids.length)n.classList.add('tw-chain');if(depth>1)n.style.paddingLeft=Math.min(depth-1,2)*16+'px';
     m.append(name(w),el('small','',' · '+ago(c.at)),el('small','tw-sign','回复 @'+who(up?up.who:t.by).handle),el('p','',c.text),...extraNodes(c),
       stats(c,()=>{replyTo=c.id;input.placeholder='回复 @'+w.handle;input.focus()},kids.length));
-    n.append(avatar(w,34),m);body.append(n);draw(c.id,depth+1)});
+    n.append(avatar(w,34),m);body.append(n);taps(n,null,null,()=>manageComment(t,c));draw(c.id,depth+1)});
   draw('',0);
   const input=el('input');input.placeholder='发表回复';input.setAttribute('aria-label','回复内容');replyTo=null;
   const replyBar=el('div','tw-reply');body.append(replyBar);replyBar.append(input,btn('tw-primary','回复',async()=>{
     const text=input.value.trim();if(!text)return;const now=Date.now(),c={id:t.id+'m'+now,who:'me',text,at:now,p:replyTo||'',...stat(data.acc.me.followers,.05)};
     const target=t.c.find(x=>x.id===replyTo),d2=data.acc[target&&data.acc[target.who]?target.who:t.author];t.c.push(c);
     if(d2&&d2.id!=='me'&&!d2.couple&&hit(d2.id,'reply'))t.c.push({id:c.id+'r',who:d2.id,...await extras(d2.id),at:now+rnd(5e3,4e4),p:c.id,...stat(d2.followers,.05)});
+    prune(t);
     await save();show(()=>tweet(id))}));
 }
 let host=null;
@@ -457,8 +524,7 @@ async function edit(id){
   num.after(el('small','tw-sign','当前：'+MODE[modeOf(a.followers)]+'（按人数自动判定）'));
   let group,checks=[];
   if(id!=='me'&&!a.couple){
-    card('梦角字卡','layer-group');group=field('推文与留言使用的字卡分组','','select');group.add(new Option('全部字卡',''));
-    ((id===SESSION_ID?window.customReplyGroups:await sget(id,'customReplyGroups'))||[]).forEach(g=>group.add(new Option(g.name,g.name)));group.value=a.group;
+    card('梦角字卡','layer-group');host.append(btn('ditto-btn','发推字卡库（前中后三段）›',()=>show(()=>partsPage(id))));[['post','发推字卡分组'],['reply','回复字卡分组']].forEach(([k,label])=>host.append(btn('ditto-btn',label+' ›',()=>show(()=>groupsPage(id,k)))));
   }
   if(id!=='me')card('正在关注名单','user-group');
   const priv=field('账号可见性','','select');priv.add(new Option('公开账号',''));priv.add(new Option('私人账号','1'));priv.value=a.private?'1':'';seg(priv);
@@ -468,7 +534,7 @@ async function edit(id){
     const f=Math.max(0,Math.round(+num.value||0)),changed=num.value!==num.defaultValue;
     const h=hd.value.trim().replace(/^@/,'')||a.handle;
     Object.assign(a,draft,{name:nm.value.trim()||a.name,handle:h,bio:bio.value,private:!!priv.value,setup:true});
-    if(group)a.group=group.value;
+    delete a.group;
     checks.forEach(c=>setFollow(id,c.value,c.checked));
     if(changed){a.followers=f;delete a.ramp;a.mode=modeOf(f);a.boost=0;a.nextAt=Date.now()+interval(a)}
     await save();show(()=>profile(id))}));
@@ -517,6 +583,6 @@ window.dittoTwitter=async function(ratesFor){
   home.querySelector('.ditto-page')?.remove();await load();
   root=el('div','ditto-page');const head=el('div','ditto-page-head');body=el('div','ditto-page-body tw');
   head.append(btn('ditto-btn','‹ 返回',()=>root.remove()),el('strong','','Twitto'),btn('ditto-btn','设置',()=>show(config)));
-  root.append(head,body);home.append(root);if(!ratesFor)boot();show(()=>ratesFor&&data.acc[ratesFor]?rates(ratesFor):profile('me'));
+  root.append(head,body);home.append(root);if(!ratesFor)boot();show(()=>ratesFor&&data.acc[ratesFor]?rates(ratesFor):timeline());
 };
 })();

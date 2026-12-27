@@ -1979,7 +1979,8 @@ if (!isBatchMode && type === 'normal') {
 
         window.simulateReply = function() {
             function showTypingIndicator() {
-                if (!settings.typingIndicatorEnabled) return;
+            if (window._rcUserTurn && window._rcUserTurn()) return;
+            if (!settings.typingIndicatorEnabled) return;
                 const tiWrapper = document.getElementById('typing-indicator-wrapper');
                 const tiLabel = document.getElementById('typing-indicator-label');
                 const tiAvatar = document.getElementById('typing-indicator-avatar');
@@ -2155,17 +2156,21 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
             }
             const wait = ms => new Promise(r => setTimeout(r, ms));
             const session = SESSION_ID;
+            window._dittoPending = (window._dittoPending || 0) + 1;
             window._dittoQueue = (window._dittoQueue || Promise.resolve()).then(async () => {
+                const userTurnOver = async () => { while (window._rcUserTurn && window._rcUserTurn()) { const t = document.getElementById('typing-indicator-wrapper'); if (t) t.style.display = 'none'; await wait(500); } };
                 for (let n = 0; n < jobs.length && session === SESSION_ID; n++) {
+                    await userTurnOver();
                     showTypingIndicator();
                     const lo = Number(settings.replyDelayMin) || 3000, hi = Math.max(lo, Number(settings.replyDelayMax) || lo);
                     await wait(n ? lo + Math.random() * (hi - lo) : 900);
                     const w = document.getElementById('typing-indicator-wrapper'); if (w) w.style.display = 'none';
+                    await userTurnOver();
                     jobs[n]();
                     await wait(600);
                 }
-                if (window._rcDreamDone) window._rcDreamDone();
-            }).catch(e => console.error(e));
+                if (window._dittoPending === 1 && window._rcDreamDone) window._rcDreamDone();
+            }).catch(e => console.error(e)).finally(() => { window._dittoPending--; });
         }
 
 function showModal(modalElement, focusElement = null) {

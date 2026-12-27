@@ -230,6 +230,8 @@
         }, remaining);
         updateRoundHint();
     }
+    // 倒计时还在＝轮到用户，梦角不显示输入中、也不发消息
+    window._rcUserTurn = function () { return enabled() && roundProgress.countdownEndsAt > Date.now(); };
     window._rcDreamDone = function () {
         if (!enabled()) return;
         loadRoundProgressForSession();
@@ -706,9 +708,9 @@
         typesEl.addEventListener('click', function (e) {
             var b = e.target.closest('.rc-chip'); if (!b) return;
             var pickedType = b.getAttribute('data-ty');
-            if (enabled()) {
-                var requiredType = ensureRequiredReplyType();
-                if (!requiredType) { notify('目前没有符合系统机率设置的已审批内容，暂时无法发送。', 'warning', 2800); return; }
+            if (enabled() && pickedType !== 'status') {
+var requiredType = ensureRequiredReplyType();
+if (!requiredType) { notify('目前没有符合系统机率设置的已审批内容，暂时无法发送。', 'warning', 2800); return; }
                 if (requiredType && pickedType !== requiredType) {
                     var names = { card: '主字卡', emoji: 'Emoji', sticker: '表情包', poke: '拍一拍' };
                     notify('本则系统要求使用「' + names[requiredType] + '」，完成后才会抽取下一种形式。', 'info', 2600);
@@ -774,6 +776,11 @@
         return '<div class="rc-item' + sel + '" data-id="' + esc(card.id) + '"><span class="tag">✦ ' + esc(card.group || '未分组') + '</span>' + highlight(card.text, marked) + '</div>';
     }
     function render() {
+        // 自动切到本则系统要求的字卡分页；停在“用户状态”时不打扰
+        if (enabled() && ui.type !== 'status') {
+            var need = ensureRequiredReplyType();
+            if (need && ui.type !== need) { ui.type = need; ui.group = '__all__'; ui.selected = null; ui.draw = false; ui.shown = 40; }
+        }
         if (!panel) return;
         var type = ui.type, cards = getCards(type), chips = getGroupChips(cards);
         typesEl.innerHTML = TYPES.map(function (t) { return '<button type="button" class="rc-chip' + (ui.type === t.id ? ' on' : '') + '" data-ty="' + t.id + '">' + t.name + '</button>'; }).join('');
@@ -1289,18 +1296,17 @@
         var ratio = 10 + Math.floor(Math.random() * 24); // 10%–33%，不向用户显示
         var target = total ? Math.min(total, Math.ceil(total * ratio / 100)) : 0;
         var pool = shuffleInPlace(lib.items.slice());
-        var end = new Date(); end.setHours(23, 59, 59, 999);
-        var span = Math.max(0, end.getTime() - now);
+        var span = 24 * 36e5;
         var tasks = pool.slice(0, target).map(function (it) {
             return { id: it.id, at: now + Math.floor(Math.random() * span), done: false };
         }).sort(function (a, b) { return a.at - b.at; });
-        var plan = { day: day, total: total, ratio: ratio, target: target, tasks: tasks };
+        var plan = { day: day, until: now + span, total: total, ratio: ratio, target: target, tasks: tasks };
         writeDailyPlan(plan);
         return plan;
     }
     function ensureDailyPlan() {
         var plan = readDailyPlan();
-        if (!plan || plan.day !== localDayKey() || (!plan.total && lib.items.length)) plan = makeDailyPlan();
+        if (!plan || !plan.until || Date.now() >= plan.until || (!plan.total && lib.items.length)) plan = makeDailyPlan();
         return plan;
     }
     function chooseDailyAction(it) {
@@ -1361,16 +1367,26 @@
         writeDailyPlan(plan);
         return { day: plan.day, target: plan.target, completed: plan.tasks.filter(function (t) { return t.done; }).length };
     }
+    // 一般／反向模式都执行。每次只动到期的 1–3 项；离开期间积压的重新散开，不一口气搬完
     function maybeManageDaily() {
-        if (!enabled()) return;
-        var plan = ensureDailyPlan();
-        var pending = plan.tasks.some(function (task) { return !task.done && task.at <= Date.now(); });
-        if (pending) runDailyManagement();
-        // 跨日后建立新计划；不补做已经结束日期的任务。
-        if (plan.day !== localDayKey()) ensureDailyPlan();
+        try {
+            if (!lib.items.length) return;
+            // 离开期间到期的全部补做；整天整天没打开的，最多再补 7 天
+            var old = readDailyPlan(), missed = old && old.until ? Math.min(7, Math.max(0, Math.floor((Date.now() - old.until) / 864e5))) : 0;
+            var finish = function () { var guard = 0; while (ensureDailyPlan().tasks.some(function (t) { return !t.done && t.at <= Date.now(); }) && guard++ < 2000) runDailyManagement(); };
+            if (old && old.until && Date.now() >= old.until) {
+                var byId = new Map(lib.items.map(function (it) { return [it.id, it]; }));
+                old.tasks.forEach(function (t) { if (!t.done && byId.get(t.id)) manageOneItem(byId.get(t.id)); });
+                for (var d = 0; d < missed; d++) makeDailyPlan().tasks.forEach(function (t) { if (byId.get(t.id)) manageOneItem(byId.get(t.id)); });
+                makeDailyPlan(); saveLib(); renderAll();
+            }
+            finish();
+        } catch (e) { console.warn(e); }
     }
 
-    // ───────────── 「我的字卡库」管理介面（仿内置自定义字卡库）─────────────
+    window._rcIsReverse = function () { return enabled(); };
+
+// ───────────── 「我的字卡库」管理介面（仿内置自定义字卡库）─────────────
     var rl = { major: 'reply', tab: 'card', filter: 'all', search: '', searchOn: false, batch: false, sel: new Set(), closed: new Set(), shown: {} };
     var userBackupMenu = null;
     function renderAll() { renderLib(); if (panel) render(); syncUi(); }
@@ -2024,7 +2040,7 @@
 
         if (ui.selected) {
             var card = ui.selected;
-            var requiredType = ensureRequiredReplyType();
+var requiredType = card.type === 'status' ? 'status' : ensureRequiredReplyType();
             if (!requiredType) { notify('目前没有符合系统机率设置的已审批内容，暂时无法发送。', 'warning', 2800); return; }
             if (requiredType && card.type !== requiredType) {
                 notify('本则系统要求使用「' + ({ card: '主字卡', emoji: 'Emoji', sticker: '表情包', poke: '拍一拍' }[requiredType]) + '」。', 'warning', 2600);
@@ -2285,6 +2301,7 @@
     // ───────────── 本地字卡回复 ─────────────
 
     function showTyping() {
+        if (window._rcUserTurn()) return;
         try {
             if (typeof settings === 'undefined' || !settings.typingIndicatorEnabled) return;
             var w = document.getElementById('typing-indicator-wrapper'), l = document.getElementById('typing-indicator-label'), a = document.getElementById('typing-indicator-avatar');
@@ -2404,7 +2421,9 @@
     async function deliver(text) {
         var parts = text.split(/\n{2,}/).map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 3);
         for (var i = 0; i < parts.length; i++) {
-            showTyping(); await sleep(i ? 1500 + Math.random() * 2000 : 900); hideTyping();
+            while (window._rcUserTurn()) await sleep(500);
+                showTyping(); await sleep(i ? 1500 + Math.random() * 2000 : 900); hideTyping();
+                while (window._rcUserTurn()) await sleep(500);
             var name = (typeof settings !== 'undefined' && settings.partnerName) || '对方';
             addMessage({ id: Date.now() + i, sender: name, text: parts[i], timestamp: new Date(), status: 'received', favorited: false, note: null, replyTo: null, type: 'normal' });
             if (typeof playSound === 'function') playSound('message');
@@ -2653,7 +2672,7 @@
         document.addEventListener('visibilitychange', function () { if (!document.hidden) { maybeManageDaily(); processNicknameSchedule(); checkRoundCountdown(); } });
         window.addEventListener('pageshow', checkRoundCountdown);
         window.addEventListener('rcSessionReady', function () { names = loadNamesForSession(); syncNamesUi(); processNicknameSchedule(); loadRoundProgressForSession(); if (enabled()) resumeRoundCountdown(); updateRoundHint(); loadCheatStateForSession(); refreshCheatDisplay(); });
-        if (enabled()) maybeManageDaily();
+        maybeManageDaily();
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
     window._rcCanManuallyEditProfile = function () { return !enabled() || systemFreeInputEnabled(); };

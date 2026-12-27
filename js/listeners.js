@@ -2786,7 +2786,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
 
     function startMusicInviteScheduler() {
         if (musicInviteTimer) clearInterval(musicInviteTimer);
-        musicInviteTimer = setInterval(() => {
+        window._dittoInviteTick = () => {
             // 主动邀请属于聊天行为，不依赖播放器是否显示或正在播放。
             if (!settings.musicInviteEnabled || musicTogetherActive) return;
             const now = Date.now();
@@ -2804,7 +2804,8 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
                 addMessage({ id: Date.now() + Math.random(), sender: 'partner', text: promptText, timestamp: new Date(), status: 'received', favorited: false, type: 'music-invite', musicInviteTitle: inviteTitle, musicSongTitle: song ? song.title : '', musicSongIndex: inviteSongIndex, musicInviteResponded: false, musicInviteAccepted: null, note: null });
             }
             showNotification(`${settings.partnerName || '梦角'}发来了听歌邀请`, 'info', 2500);
-        }, 30000);
+        };
+        musicInviteTimer = setInterval(window._dittoInviteTick, 30000);
     }
 
     function hideMusicCutProposal() {
