@@ -97,11 +97,12 @@ function partsPage(id){
 async function baseCard(id,kind){
   const own=((data.acc[id]||{}).groups||{})[kind||'reply']||[];
   if(own.length){const cards=own.filter(g=>!g.off).flatMap(g=>g.cards||[]);return cards.length?pick(cards):null}
-  const a=data.acc[id];let pool=(id===SESSION_ID?customReplies:await sget(id,'customReplies'))||[];
-  const groups=(id===SESSION_ID?window.customReplyGroups:await sget(id,'customReplyGroups'))||[];
-  const g=groups.find(x=>x.name===a.group);let off=[];try{off=JSON.parse(localStorage.getItem('disabledReplyItems')||'[]')}catch(e){}
+  const a=data.acc[id]||{},src=a.bind&&sessionList.some(x=>x.id===a.bind)?a.bind:(a.dream||id);
+  let pool=(src===SESSION_ID?customReplies:await sget(src,'customReplies'))||[];
+  const groups=(src===SESSION_ID?window.customReplyGroups:await sget(src,'customReplyGroups'))||[];
+  const chosen=groups.filter(x=>(a.bindGroups||[]).includes(x.name));let off=[];try{off=JSON.parse(localStorage.getItem('disabledReplyItems')||'[]')}catch(e){}
   groups.forEach(x=>{if(x.disabled)off=off.concat(x.items||[])});
-  if(g&&g.items&&g.items.length)pool=g.items;
+  if(chosen.length)pool=chosen.flatMap(x=>x.items||[]);
   pool=pool.filter(t=>t&&!off.includes(t));return pool.length?pick(pool):'……';
 }
 /* ── 梦角机率、表情包 ── */
@@ -365,7 +366,7 @@ async function groupEdit(id,kind,g){
 }
 /* ── 首页时间线与底部导航 ── */
 function nav(active){
-  const n=el('div','tw-nav');[['home','house','首页',()=>show(timeline)],['me','user','主页',()=>show(()=>profile('me'))],['bell','bell','通知',()=>show(notify_)]].forEach(([k,i,label,fn])=>{const b=btn(k===active?'on':'','',fn);b.append(ico(i),el('small','',label));n.append(b)});return n;
+  const n=el('div','tw-nav');[['home','house','首页',()=>show(timeline)],['me','user','主页',()=>show(()=>profile('me'))],['bell','bell','通知',()=>show(notify_)]].forEach(([k,i,label,fn])=>{const b=btn(k===active?'on':'','',fn);b.setAttribute('aria-label',label);if(k===active)b.setAttribute('aria-current','page');b.append(ico(i));n.append(b)});return n;
 }
 function timeline(){
   root.classList.add('on-home');const me=data.acc.me;
@@ -517,6 +518,7 @@ function field(label,value,type){const l=el('label','tw-field'),i=el(type==='are
   return i}
 function image(input,max,done){input.accept='image/*';input.onchange=()=>{const f=input.files[0];if(!f)return;const img=new Image();img.onload=()=>{const z=Math.min(1,max/Math.max(img.width,img.height)),c=el('canvas');c.width=img.width*z;c.height=img.height*z;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);done(c.toDataURL('image/jpeg',.82))};img.src=URL.createObjectURL(f)}}
 async function edit(id){
+  let bindSel=null,bindList=null;
   const a=data.acc[id],draft={};body.append(btn('tw-link','‹ 取消',()=>show(()=>profile(id))));
   card('形象','image');image(field('背景图','','file'),1200,v=>draft.banner=v);image(field('头像','','file'),400,v=>draft.avatar=v);
   card('基本资料','user');const nm=field('名称',a.name),hd=field('帐号 ID',a.handle),bio=field('简介',a.bio,'area'),sec=card('热度与隐私','fire');
@@ -524,10 +526,20 @@ async function edit(id){
   num.after(el('small','tw-sign','当前：'+MODE[modeOf(a.followers)]+'（按人数自动判定）'));
   let group,checks=[];
   if(id!=='me'&&!a.couple){
+    card('绑定梦角与字卡','link');bindSel=field('绑定哪位梦角','','select');sessionList.forEach(x=>bindSel.add(new Option((data.acc[x.id]||{}).name||x.name,x.id)));
+    bindSel.value=a.bind&&sessionList.some(x=>x.id===a.bind)?a.bind:id;
+    bindList=el('div','tw-bind');host.append(bindList);
+    const fill=async()=>{const sid=bindSel.value,gs=(sid===SESSION_ID?window.customReplyGroups:await sget(sid,'customReplyGroups'))||[];
+      if(sid!==bindSel.value)return;bindList.replaceChildren(el('small','tw-sign',gs.length?'选择要用的字卡分组（可多选，不选＝全部字卡）':'这位梦角还没有字卡分组，将使用全部字卡'));
+      gs.forEach(x=>{const l=el('label','tw-check'),c=el('input');c.type='checkbox';c.value=x.name;c.checked=(a.bindGroups||[]).includes(x.name);l.append(el('span','',x.name),c);bindList.append(l)})};
+    bindSel.onchange=fill;await fill();
     card('梦角字卡','layer-group');host.append(btn('ditto-btn','发推字卡库（前中后三段）›',()=>show(()=>partsPage(id))));[['post','发推字卡分组'],['reply','回复字卡分组']].forEach(([k,label])=>host.append(btn('ditto-btn',label+' ›',()=>show(()=>groupsPage(id,k)))));
   }
   if(id!=='me')card('正在关注名单','user-group');
-  const priv=field('账号可见性','','select');priv.add(new Option('公开账号',''));priv.add(new Option('私人账号','1'));priv.value=a.private?'1':'';seg(priv);
+  const priv={value:a.private?'1':''};
+  { const w=el('div','tw-field'),g=el('div','tw-seg'),draw=()=>[...g.children].forEach(b=>{const on=b.dataset.v===priv.value;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+    [['','公开账号'],['1','私人账号']].forEach(([v,t])=>{const b=btn('',t,()=>{priv.value=v;draw()});b.dataset.v=v;g.append(b)});
+    w.append(el('span','','账号可见性'),g);(host&&host.isConnected?host:body).append(w);draw() }
   if(id==='me')body.lastChild.after(el('small','tw-sign','关注或取消关注请到对方主页操作。'));
   else Object.values(data.acc).filter(x=>x.id!==id).forEach(x=>{const l=el('label','tw-check'),c=el('input');c.type='checkbox';c.value=x.id;c.checked=a.following.includes(x.id);l.append(el('span','',x.name+' @'+x.handle),c);host.append(l);checks.push(c)});
   body.append(primary('保存',async()=>{
@@ -535,6 +547,7 @@ async function edit(id){
     const h=hd.value.trim().replace(/^@/,'')||a.handle;
     Object.assign(a,draft,{name:nm.value.trim()||a.name,handle:h,bio:bio.value,private:!!priv.value,setup:true});
     delete a.group;
+    if(bindSel){a.bind=bindSel.value;a.bindGroups=[...bindList.querySelectorAll('input:checked')].map(c=>c.value)}
     checks.forEach(c=>setFollow(id,c.value,c.checked));
     if(changed){a.followers=f;delete a.ramp;a.mode=modeOf(f);a.boost=0;a.nextAt=Date.now()+interval(a)}
     await save();show(()=>profile(id))}));

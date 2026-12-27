@@ -178,9 +178,10 @@ async function contacts(switching){
     contactsBody=body;
     const list=await requests();
     if(list.length){body.append(el('h3','','新的朋友'));
-      list.slice(-10).reverse().forEach(r=>{const row=el('div','ditto-row ditto-req'),mid=el('span','ditto-mid');
+      const more=el('details','tw-older');list.slice().reverse().forEach((r,i)=>{const row=el('div','ditto-row ditto-req'),mid=el('span','ditto-mid');
         mid.append(el('b','',r.name),el('small','',r.hello));row.append(mid,el('small','',{pending:'待通过',passed:'已通过',expired:'申请逾期'}[r.status]));
-        if(r.status==='expired')row.append(btn('ditto-btn','重新申请',async()=>{await send(r.name,r.hello,r.id);contacts()}));body.append(row)});
+        if(r.status==='expired')row.append(btn('ditto-btn','重新申请',async()=>{await send(r.name,r.hello,r.id);contacts()}));(i<2?body:more).append(row)});
+      if(list.length>2){more.prepend(el('summary','','更早的申请（'+(list.length-2)+'）'));body.append(more)}
       body.append(el('h3','','联系人'))}
   }
   const all=await Promise.all(sessionList.map(load)),people=body;

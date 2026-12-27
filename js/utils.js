@@ -467,10 +467,16 @@ async function importAllData(file) {
                 localStorageNeedles: ['musicDiaryData_v1']
             },
             {
+                id: 'twitto',
+                label: 'Twitto',
+                indexedDBNeedles: ['dittoTwitter'],
+                localStorageNeedles: []
+            },
+            {
                 id: 'themes',
                 label: '主题 / 外观 / 图库',
-                indexedDBNeedles: ['customThemes', 'themeSchemes', 'backgroundGallery', 'chatBackground', 'partnerAvatar', 'myAvatar', 'partnerPersonas'],
-                localStorageNeedles: []
+                indexedDBNeedles: ['customThemes', 'themeSchemes', 'backgroundGallery', 'chatBackground', 'partnerAvatar', 'myAvatar', 'partnerPersonas', 'dittoHomeBg', 'dittoProfile', 'dittoFriendRequests'],
+                localStorageNeedles: ['ditto-layout', 'ditto-read']
             },
             {
                 id: 'dg',

@@ -258,6 +258,19 @@ html[data-theme] .rc-ghost-bubble.rc-ghost-bubble{border:1px dashed currentColor
 .tw-pop-box .tw-item{display:block;width:100%;padding:13px 4px}.ditto-page .tw-pop-box .tw-check{display:flex;justify-content:space-between;padding:10px 4px;margin:0}.tw-danger{color:#c4545f!important}
 .tw-post,.tw-main{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 .ditto-page .ditto-state{display:flex;justify-content:space-between;gap:10px;text-align:left}.ditto-state small{color:var(--text-secondary);text-align:right}
+.ditto-page.on-home .ditto-page-body{padding-bottom:150px}.on-profile .ditto-page-body,.ditto-page.on-profile .ditto-page-body{padding-bottom:150px}
+.tw-nav{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;background:var(--primary-bg);border-top:1px solid var(--border-color);padding-bottom:env(safe-area-inset-bottom,0px)}.tw-nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 0;border:0;background:none;color:var(--text-secondary);font:inherit;font-size:18px}.tw-nav button small{font-size:11px}.tw-nav button.on{color:var(--text-primary)}
+.ditto-page .tw-fab{bottom:calc(env(safe-area-inset-bottom,0px) + 76px)}
+.tw-handle{font:inherit;font-size:12px;border:0;background:none;padding:0 0 0 3px;color:var(--text-secondary);text-decoration:underline;cursor:pointer}
+.tw-group{display:flex;align-items:center;gap:10px;margin:10px 0;padding:10px 12px;border:1px solid var(--border-color);border-radius:16px;background:var(--secondary-bg)}.tw-group b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tw-group.off>b,.tw-group.off>small,.tw-group.off .tw-dot{opacity:.4}
+.tw-dot{width:14px;height:14px;flex:none;border-radius:50%;box-shadow:0 0 0 3px var(--border-color)}
+.tw-gbtn{width:34px;height:34px;flex:none;border-radius:10px;border:1px solid var(--border-color);background:none;color:var(--text-primary);cursor:pointer}
+.tw-newgroup{display:block;width:100%;margin-top:14px;padding:14px;border:2px dashed var(--border-color);border-radius:16px;background:none;color:var(--text-secondary);font:inherit;cursor:pointer}
+#ditto-home-screen .ditto-page select[hidden]{display:none!important}
+#ditto-home-screen .tw-nav{justify-content:space-evenly;align-items:center;padding:8px 12px calc(env(safe-area-inset-bottom,0px) + 8px)}
+#ditto-home-screen .tw-nav button{flex:none;width:56px;height:44px;padding:0;justify-content:center;border-radius:22px;font-size:21px;cursor:pointer}
+#ditto-home-screen .tw-nav button.on{background:var(--message-sent-bg);color:var(--message-sent-text)}
+.tw-older{margin:4px 0}.tw-older>summary{padding:10px 2px;cursor:pointer;color:var(--text-secondary);font-size:13px}.ditto-page .tw-bind{padding:8px 14px}
 </style>
 
 </head>
@@ -2562,7 +2575,9 @@ n.onclick=function(){n.remove()};setTimeout(function(){n.remove()},3100)})();
   });
 })();
 </script>
+<script src="js/features/ditto-fanlib.js"></script>
 <script src="js/features/ditto-twitter.js"></script>
+<script src="js/features/ditto-catchup.js"></script>
 <script src="js/features/ditto-install.js"></script>
 <script src="js/features/ditto-home.js"></script>
 
